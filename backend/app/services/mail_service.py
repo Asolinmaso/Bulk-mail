@@ -7,6 +7,23 @@ from email.mime.base import MIMEBase
 from email import encoders
 from jinja2 import Template
 import requests
+from functools import wraps
+
+def retry(exceptions, tries=3, delay=1, backoff=2):
+    def decorator(f):
+        @wraps(f)
+        def wrapper(*args, **kwargs):
+            mtries, mdelay = tries, delay
+            while mtries > 1:
+                success, msg = f(*args, **kwargs)
+                if success:
+                    return True, msg
+                time.sleep(mdelay)
+                mtries -= 1
+                mdelay *= backoff
+            return f(*args, **kwargs)
+        return wrapper
+    return decorator
 
 class MailService:
     def __init__(self, config):
@@ -43,6 +60,7 @@ class MailService:
         except Exception as e:
             return False, str(e)
 
+    @retry(Exception, tries=3)
     def send_via_brevo(self, recipient_email, subject, body, attachments=None):
         # Implementation for Brevo API
         url = "https://api.brevo.com/v3/smtp/email"
@@ -84,7 +102,10 @@ class MailService:
                 continue
                 
             personalized_subject = Template(subject_template).render(name=name)
-            personalized_body = Template(body_template).render(name=name)
+            
+            # Inject tracking pixel
+            tracking_pixel = f'<img src="http://localhost:5000/api/campaigns/track/{campaign_id}/{email}" width="1" height="1" />'
+            personalized_body = Template(body_template).render(name=name) + tracking_pixel
             
             success, message = (True, "Sent")
             if provider == 'smtp':

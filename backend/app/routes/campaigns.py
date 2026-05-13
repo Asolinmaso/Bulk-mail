@@ -60,6 +60,16 @@ def create_campaign():
     
     return jsonify({'message': 'Campaign started', 'campaign_id': campaign_id}), 201
 
+@campaign_bp.route('/track/<campaign_id>/<email>', methods=['GET'])
+def track_open(campaign_id, email):
+    db.campaigns.update_one(
+        {'_id': ObjectId(campaign_id)},
+        {'$addToSet': {'opened_by': email}}
+    )
+    # Return a 1x1 transparent pixel
+    pixel = b'\x47\x49\x46\x38\x39\x61\x01\x00\x01\x00\x80\x00\x00\xff\xff\xff\x00\x00\x00\x21\xf9\x04\x01\x00\x00\x00\x00\x2c\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02\x44\x01\x00\x3b'
+    return pixel, 200, {'Content-Type': 'image/gif'}
+
 @campaign_bp.route('/stats', methods=['GET'])
 def get_stats():
     campaigns = list(db.campaigns.find().sort('created_at', -1))

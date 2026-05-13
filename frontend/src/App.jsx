@@ -46,11 +46,13 @@ export default function App() {
       
       const totalSent = res.data.reduce((acc, curr) => acc + (curr.sent_count || 0), 0);
       const totalFailed = res.data.reduce((acc, curr) => acc + (curr.failed_count || 0), 0);
+      const totalOpened = res.data.reduce((acc, curr) => acc + (curr.opened_by?.length || 0), 0);
+      
       setStats({
         total: totalSent + totalFailed,
         sent: totalSent,
         failed: totalFailed,
-        engagement: totalSent > 0 ? Math.round((totalSent / (totalSent + totalFailed)) * 100) : 0
+        engagement: totalSent > 0 ? Math.round((totalOpened / totalSent) * 100) : 0
       });
     } catch (err) {
       toast.error("Failed to connect to backend");
@@ -106,7 +108,7 @@ export default function App() {
         <StatCard icon={<Send className="text-primary" />} label="Total Dispatched" value={stats.sent} sub="+12% from last week" />
         <StatCard icon={<AlertCircle className="text-error" />} label="Delivery Failures" value={stats.failed} sub="Action Required" />
         <StatCard icon={<Clock className="text-yellow-500" />} label="In Queue" value={campaigns.filter(c => c.status === 'processing').length} sub="Processing..." />
-        <StatCard icon={<BarChart3 className="text-success" />} label="Engagement" value={`${stats.engagement}%`} sub="Top Performing" />
+        <StatCard icon={<BarChart3 className="text-success" />} label="Avg. Open Rate" value={`${stats.engagement}%`} sub="Top Performing" />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
