@@ -29,6 +29,19 @@ class MailService:
     def __init__(self, config):
         self.config = config
 
+    def check_connection(self):
+        try:
+            if not self.config.get('SMTP_SERVER') or not self.config.get('SMTP_USERNAME'):
+                return False, "SMTP configuration missing"
+            
+            server = smtplib.SMTP(self.config['SMTP_SERVER'], self.config['SMTP_PORT'], timeout=5)
+            server.starttls()
+            server.login(self.config['SMTP_USERNAME'], self.config['SMTP_PASSWORD'])
+            server.quit()
+            return True, "Connection Successful"
+        except Exception as e:
+            return False, str(e)
+
     def send_via_smtp(self, recipient_email, subject, body, attachments=None):
         try:
             msg = MIMEMultipart()
@@ -64,6 +77,9 @@ class MailService:
     def send_via_brevo(self, recipient_email, subject, body, attachments=None):
         # Implementation for Brevo API
         url = "https://api.brevo.com/v3/smtp/email"
+        if not self.config.get('BREVO_API_KEY'):
+            return False, "Brevo API key missing"
+            
         headers = {
             "api-key": self.config['BREVO_API_KEY'],
             "Content-Type": "application/json"
@@ -84,7 +100,7 @@ class MailService:
             return False, str(e)
 
     def process_campaign(self, campaign_id, recipients, subject_template, body_template, delay=2, provider='smtp'):
-        from main import socketio, db
+        from app.extensions import socketio, db
         from bson import ObjectId
         
         total = len(recipients)
@@ -104,7 +120,7 @@ class MailService:
             personalized_subject = Template(subject_template).render(name=name)
             
             # Inject tracking pixel
-            tracking_pixel = f'<img src="http://localhost:5000/api/campaigns/track/{campaign_id}/{email}" width="1" height="1" />'
+            tracking_pixel = f'<img src="http://127.0.0.1:5000/api/campaigns/track/{campaign_id}/{email}" width="1" height="1" />'
             personalized_body = Template(body_template).render(name=name) + tracking_pixel
             
             success, message = (True, "Sent")

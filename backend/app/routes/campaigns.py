@@ -1,11 +1,12 @@
 from flask import Blueprint, request, jsonify
-from main import db
+from app.extensions import db, scheduler
 from app.services.mail_service import MailService
 from config import Config
 import pandas as pd
 import os
 from bson import ObjectId
 import threading
+from datetime import datetime
 
 campaign_bp = Blueprint('campaigns', __name__)
 mail_service = MailService(Config.__dict__)
@@ -15,6 +16,7 @@ def create_campaign():
     data = request.form
     recipients_file = request.files.get('recipients')
     attachments = request.files.getlist('attachments')
+    scheduled_at_str = data.get('scheduled_at')
     
     if not recipients_file:
         return jsonify({'error': 'Recipients file is required'}), 400
@@ -43,15 +45,37 @@ def create_campaign():
         'body': data.get('body'),
         'recipients_count': len(recipients),
         'status': 'pending',
-        'created_at': os.path.getctime(file_path),
+        'created_at': datetime.now().timestamp(),
         'provider': data.get('provider', 'smtp'),
-        'delay': int(data.get('delay', 2))
+        'delay': int(data.get('delay', 2)),
+        'scheduled_at': scheduled_at_str
     }
     
     result = db.campaigns.insert_one(campaign)
     campaign_id = str(result.inserted_id)
     
-    # Start processing in background
+    # Scheduling logic
+    if scheduled_at_str:
+        try:
+            # Handle ISO format from frontend (e.g., 2024-05-14T15:30)
+            run_date = datetime.fromisoformat(scheduled_at_str.replace('Z', '+00:00'))
+            
+            if run_date > datetime.now():
+                scheduler.add_job(
+                    id=campaign_id,
+                    func=mail_service.process_campaign,
+                    trigger='date',
+                    run_date=run_date,
+                    args=(campaign_id, recipients, campaign['subject'], campaign['body'], campaign['delay'], campaign['provider'])
+                )
+                db.campaigns.update_one({'_id': ObjectId(campaign_id)}, {'$set': {'status': 'scheduled'}})
+                return jsonify({'message': 'Campaign scheduled', 'campaign_id': campaign_id}), 201
+        except Exception as e:
+            print(f"Scheduling error: {e}")
+            # Fallback to immediate if scheduling fails
+            pass
+
+    # Start processing in background immediately
     thread = threading.Thread(
         target=mail_service.process_campaign,
         args=(campaign_id, recipients, campaign['subject'], campaign['body'], campaign['delay'], campaign['provider'])
