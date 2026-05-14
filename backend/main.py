@@ -52,6 +52,17 @@ def create_app():
     from app.routes.campaigns import campaign_bp
     app.register_blueprint(campaign_bp, url_prefix='/api/campaigns')
     
+    @app.route('/')
+    def home():
+        return jsonify({
+            "message": "Bulk Mail Pro API is Running",
+            "status": "online",
+            "endpoints": {
+                "health": "/health",
+                "campaigns": "/api/campaigns/stats"
+            }
+        })
+    
     @app.route('/health')
     def health():
         from app.services.mail_service import MailService
