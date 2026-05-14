@@ -77,8 +77,9 @@ def create_app():
     
     return app
 
+app = create_app()
+
 if __name__ == '__main__':
-    app = create_app()
     port = int(os.getenv('PORT', 5000))
     print(f"Server running on http://localhost:{port}")
     socketio.run(app, debug=True, port=port, allow_unsafe_werkzeug=True, use_reloader=False)

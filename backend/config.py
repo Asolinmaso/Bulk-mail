@@ -8,6 +8,8 @@ class Config:
     # Default to localhost if MONGO_URI is not set
     MONGO_URI = os.getenv('MONGO_URI', 'mongodb://localhost:27017/bulkmail_pro')
     UPLOAD_FOLDER = os.path.join(os.getcwd(), 'app', 'static', 'uploads')
+    if os.getenv('VERCEL'):
+        UPLOAD_FOLDER = '/tmp'
     MAX_CONTENT_LENGTH = 16 * 1024 * 1024  # 16MB max upload
     
     # SMTP Settings
