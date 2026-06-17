@@ -1,3 +1,6 @@
+import eventlet
+eventlet.monkey_patch()
+
 import os
 from flask import Flask, jsonify
 from flask_cors import CORS
@@ -30,23 +33,29 @@ def create_app():
         print(f"Unhandled Exception: {e}")
         return jsonify(error="Internal Server Error"), 500
     
+    # Ensure upload directory exists before database initialization
+    if not os.path.exists(app.config['UPLOAD_FOLDER']):
+        os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
+    
     try:
-        db_client = MongoClient(app.config['MONGO_URI'], serverSelectionTimeoutMS=2000)
+        # Check if we are on Render and using localhost (which will fail)
+        mongo_uri = app.config.get('MONGO_URI', '')
+        if os.getenv('RENDER') and 'localhost' in mongo_uri:
+            print("Render detected: Skipping localhost MongoDB connection...")
+            raise ConnectionError("No remote MongoDB URI provided for Render environment.")
+
+        db_client = MongoClient(mongo_uri, serverSelectionTimeoutMS=2000)
         db_client.server_info()
         ext.db = db_client.get_database()
         fallback_active = False
         print("MongoDB connected successfully")
     except Exception as e:
-        print(f"MongoDB connection failed: {e}")
+        print(f"Database status: {e}")
         print("Switching to local SQLite fallback...")
         from app.mock_db import SQLiteDB
         ext.db = SQLiteDB(os.path.join(app.config['UPLOAD_FOLDER'], 'local_data.db'))
         fallback_active = True
         print("SQLite fallback active")
-    
-    # Ensure upload directory exists
-    if not os.path.exists(app.config['UPLOAD_FOLDER']):
-        os.makedirs(app.config['UPLOAD_FOLDER'])
     
     # Register Blueprints
     from app.routes.campaigns import campaign_bp
@@ -92,5 +101,5 @@ app = create_app()
 
 if __name__ == '__main__':
     port = int(os.getenv('PORT', 5000))
-    print(f"Server running on http://localhost:{port}")
-    socketio.run(app, debug=True, port=port, allow_unsafe_werkzeug=True, use_reloader=False)
+    print(f"Server starting on port {port}...")
+    socketio.run(app, host='0.0.0.0', port=port, allow_unsafe_werkzeug=True, use_reloader=False)

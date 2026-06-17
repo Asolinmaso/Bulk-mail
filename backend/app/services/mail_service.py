@@ -34,8 +34,23 @@ class MailService:
             if not self.config.get('SMTP_SERVER') or not self.config.get('SMTP_USERNAME'):
                 return False, "SMTP configuration missing"
             
-            server = smtplib.SMTP(self.config['SMTP_SERVER'], self.config['SMTP_PORT'], timeout=5)
-            server.starttls()
+            port = int(self.config.get('SMTP_PORT', 587))
+            server = None
+            
+            try:
+                if port == 465:
+                    server = smtplib.SMTP_SSL(self.config['SMTP_SERVER'], port, timeout=25)
+                else:
+                    server = smtplib.SMTP(self.config['SMTP_SERVER'], port, timeout=25)
+                    server.ehlo()
+                    server.starttls()
+                    server.ehlo()
+            except Exception as e:
+                if port == 587:
+                    server = smtplib.SMTP_SSL(self.config['SMTP_SERVER'], 465, timeout=25)
+                else:
+                    raise e
+
             server.login(self.config['SMTP_USERNAME'], self.config['SMTP_PASSWORD'])
             server.quit()
             return True, "Connection Successful"
@@ -64,8 +79,23 @@ class MailService:
                             )
                             msg.attach(part)
 
-            server = smtplib.SMTP(self.config['SMTP_SERVER'], self.config['SMTP_PORT'])
-            server.starttls()
+            port = int(self.config.get('SMTP_PORT', 587))
+            server = None
+            
+            try:
+                if port == 465:
+                    server = smtplib.SMTP_SSL(self.config['SMTP_SERVER'], port, timeout=25)
+                else:
+                    server = smtplib.SMTP(self.config['SMTP_SERVER'], port, timeout=25)
+                    server.ehlo()
+                    server.starttls()
+                    server.ehlo()
+            except Exception as e:
+                if port == 587:
+                    server = smtplib.SMTP_SSL(self.config['SMTP_SERVER'], 465, timeout=25)
+                else:
+                    raise e
+
             server.login(self.config['SMTP_USERNAME'], self.config['SMTP_PASSWORD'])
             server.send_message(msg)
             server.quit()
@@ -100,14 +130,14 @@ class MailService:
             return False, str(e)
 
     def process_campaign(self, campaign_id, recipients, subject_template, body_template, delay=2, provider='smtp'):
-        from app.extensions import socketio, db
+        from app import extensions as ext
         from bson import ObjectId
         
         total = len(recipients)
         sent = 0
         failed = 0
         
-        db.campaigns.update_one({'_id': ObjectId(campaign_id)}, {'$set': {'status': 'processing'}})
+        ext.db.campaigns.update_one({'_id': ObjectId(campaign_id)}, {'$set': {'status': 'processing'}})
         
         for index, recipient in enumerate(recipients):
             # Personalization
@@ -120,7 +150,8 @@ class MailService:
             personalized_subject = Template(subject_template).render(name=name)
             
             # Inject tracking pixel
-            tracking_pixel = f'<img src="http://127.0.0.1:5000/api/campaigns/track/{campaign_id}/{email}" width="1" height="1" />'
+            base_url = self.config.get('BASE_URL', 'http://127.0.0.1:5000')
+            tracking_pixel = f'<img src="{base_url}/api/campaigns/track/{campaign_id}/{email}" width="1" height="1" />'
             personalized_body = Template(body_template).render(name=name) + tracking_pixel
             
             success, message = (True, "Sent")
@@ -136,7 +167,7 @@ class MailService:
             
             # Update stats
             progress = int(((index + 1) / total) * 100)
-            socketio.emit('campaign_progress', {
+            ext.socketio.emit('campaign_progress', {
                 'campaign_id': str(campaign_id),
                 'progress': progress,
                 'sent': sent,
@@ -146,7 +177,7 @@ class MailService:
             # Anti-spam delay
             time.sleep(delay)
             
-        db.campaigns.update_one({'_id': ObjectId(campaign_id)}, {
+        ext.db.campaigns.update_one({'_id': ObjectId(campaign_id)}, {
             '$set': {
                 'status': 'completed',
                 'sent_count': sent,
@@ -154,4 +185,4 @@ class MailService:
                 'completed_at': time.time()
             }
         })
-        socketio.emit('campaign_completed', {'campaign_id': str(campaign_id)})
+        ext.socketio.emit('campaign_completed', {'campaign_id': str(campaign_id)})
